@@ -1,6 +1,557 @@
-bnmbnmgn
-xcvcx
-vcx
-vcx
-vcx
-vcx
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Royale</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --sky: radial-gradient(circle at 30% 20%, #2a7fff, #0b1a33 60%);
+      --panel: rgba(12, 20, 35, 0.8);
+      --accent: #7cf5ff;
+      --danger: #ff6b6b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      background: #0b1220;
+      color: #f4f7ff;
+    }
+
+    #game {
+      position: absolute;
+      inset: 0;
+      background: var(--sky);
+      cursor: crosshair;
+    }
+
+    #hud {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    #hud .panel {
+      background: var(--panel);
+      border: 1px solid rgba(124, 245, 255, 0.2);
+      border-radius: 12px;
+      padding: 12px 16px;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    #hud h1 {
+      font-size: 20px;
+      letter-spacing: 0.6px;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+
+    #stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px 12px;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    #stormBar {
+      height: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    #stormFill {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #7cf5ff, #2c9eff);
+      transition: width 0.3s ease;
+    }
+
+    #help {
+      font-size: 12px;
+      opacity: 0.8;
+      line-height: 1.5;
+    }
+
+    #modal {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 50% 40%, rgba(12, 20, 35, 0.65), rgba(4, 8, 16, 0.8));
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    #modal.active {
+      pointer-events: auto;
+      opacity: 1;
+    }
+
+    #modal .panel {
+      min-width: 320px;
+      text-align: center;
+      padding: 22px 26px;
+    }
+
+    #modal button {
+      margin-top: 14px;
+      background: linear-gradient(135deg, #2c9eff, #7cf5ff);
+      border: none;
+      color: #062033;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    #modal button:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+    }
+
+    #healthBar {
+      height: 12px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-top: 6px;
+      position: relative;
+    }
+
+    #healthFill {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #41ffb3, #7cf5ff);
+      transition: width 0.2s ease;
+    }
+
+    #healthLabel {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      color: #0b1220;
+      font-weight: 800;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="panel">
+      <h1>Mini Royale</h1>
+      <div id="stats">
+        <div>Health: <span id="health">100</span></div>
+        <div>Enemies: <span id="alive">0</span></div>
+        <div>Storm: <span id="storm">SAFE</span></div>
+        <div>Elims: <span id="kills">0</span></div>
+        <div>Time: <span id="time">0.0s</span></div>
+        <div>Ammo: <span id="ammo">∞</span></div>
+      </div>
+      <div id="healthBar"><div id="healthFill"></div><div id="healthLabel">100</div></div>
+      <div id="stormBar"><div id="stormFill"></div></div>
+      <div id="help">WASD to move • Aim with your mouse • Left click or hold to fire • Survive the shrinking storm</div>
+    </div>
+    <div class="panel" id="feed"></div>
+  </div>
+
+  <div id="modal">
+    <div class="panel">
+      <h2 id="modalTitle">Mini Royale</h2>
+      <p id="modalText">Battle bots in a shrinking zone. Outlast everyone to win!</p>
+      <button id="modalButton">Drop In</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const hud = {
+      health: document.getElementById('health'),
+      alive: document.getElementById('alive'),
+      kills: document.getElementById('kills'),
+      storm: document.getElementById('storm'),
+      time: document.getElementById('time'),
+      ammo: document.getElementById('ammo'),
+      stormFill: document.getElementById('stormFill'),
+      feed: document.getElementById('feed'),
+      healthFill: document.getElementById('healthFill'),
+      healthLabel: document.getElementById('healthLabel'),
+    };
+
+    const modal = {
+      root: document.getElementById('modal'),
+      title: document.getElementById('modalTitle'),
+      text: document.getElementById('modalText'),
+      button: document.getElementById('modalButton'),
+    };
+
+    const state = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      running: false,
+      time: 0,
+      kills: 0,
+      enemies: [],
+      bullets: [],
+      particles: [],
+      inputs: new Set(),
+      mouse: { x: 0, y: 0, down: false },
+      stormRadius: 600,
+      stormShrinkRate: 0.7,
+      stormDamage: 6,
+      feed: [],
+    };
+
+    canvas.width = state.width;
+    canvas.height = state.height;
+
+    class Entity {
+      constructor(x, y) {
+        this.pos = { x, y };
+        this.vel = { x: 0, y: 0 };
+      }
+
+      distance(target) {
+        const dx = target.x - this.pos.x;
+        const dy = target.y - this.pos.y;
+        return Math.hypot(dx, dy);
+      }
+    }
+
+    class Player extends Entity {
+      constructor() {
+        super(canvas.width / 2, canvas.height / 2);
+        this.speed = 230;
+        this.health = 100;
+        this.fireCooldown = 0;
+        this.fireRate = 120; // milliseconds
+      }
+
+      update(dt) {
+        const dir = { x: 0, y: 0 };
+        if (state.inputs.has('KeyW')) dir.y -= 1;
+        if (state.inputs.has('KeyS')) dir.y += 1;
+        if (state.inputs.has('KeyA')) dir.x -= 1;
+        if (state.inputs.has('KeyD')) dir.x += 1;
+
+        const mag = Math.hypot(dir.x, dir.y) || 1;
+        this.vel.x = (dir.x / mag) * this.speed * dt;
+        this.vel.y = (dir.y / mag) * this.speed * dt;
+        this.pos.x = clamp(this.pos.x + this.vel.x, 40, canvas.width - 40);
+        this.pos.y = clamp(this.pos.y + this.vel.y, 40, canvas.height - 40);
+
+        this.fireCooldown -= dt * 1000;
+        if (state.mouse.down && this.fireCooldown <= 0) {
+          this.shoot();
+          this.fireCooldown = this.fireRate;
+        }
+      }
+
+      shoot() {
+        const angle = Math.atan2(state.mouse.y - this.pos.y, state.mouse.x - this.pos.x);
+        const speed = 640;
+        const recoil = 0.02;
+        const spread = (Math.random() - 0.5) * recoil;
+        state.bullets.push(new Bullet(this.pos.x, this.pos.y, angle + spread, speed));
+        addFeed('You fired.');
+      }
+
+      damage(amount) {
+        this.health = Math.max(0, this.health - amount);
+        if (this.health === 0) endGame(false);
+      }
+    }
+
+    class Enemy extends Entity {
+      constructor() {
+        const { x, y } = spawnPoint();
+        super(x, y);
+        this.speed = 90 + Math.random() * 30;
+        this.health = 35;
+      }
+
+      update(dt) {
+        const angle = Math.atan2(player.pos.y - this.pos.y, player.pos.x - this.pos.x);
+        const spread = (Math.random() - 0.5) * 0.1;
+        this.vel.x = Math.cos(angle + spread) * this.speed * dt;
+        this.vel.y = Math.sin(angle + spread) * this.speed * dt;
+        this.pos.x += this.vel.x;
+        this.pos.y += this.vel.y;
+
+        const dist = this.distance(player.pos);
+        if (dist < 26) {
+          player.damage(12 * dt);
+        }
+      }
+    }
+
+    class Bullet extends Entity {
+      constructor(x, y, angle, speed) {
+        super(x, y);
+        this.vel.x = Math.cos(angle) * speed;
+        this.vel.y = Math.sin(angle) * speed;
+        this.life = 0.8; // seconds
+      }
+
+      update(dt) {
+        this.pos.x += this.vel.x * dt;
+        this.pos.y += this.vel.y * dt;
+        this.life -= dt;
+        if (this.pos.x < 0 || this.pos.x > canvas.width || this.pos.y < 0 || this.pos.y > canvas.height) this.life = 0;
+      }
+    }
+
+    const player = new Player();
+
+    function spawnPoint() {
+      const pad = 80;
+      const side = Math.floor(Math.random() * 4);
+      const pos = { x: canvas.width / 2, y: canvas.height / 2 };
+      if (side === 0) pos.x = pad;
+      if (side === 1) pos.x = canvas.width - pad;
+      if (side === 2) pos.y = pad;
+      if (side === 3) pos.y = canvas.height - pad;
+      pos.x += (Math.random() - 0.5) * 120;
+      pos.y += (Math.random() - 0.5) * 120;
+      return pos;
+    }
+
+    function spawnEnemy() {
+      const bot = new Enemy();
+      state.enemies.push(bot);
+      addFeed('Bot dropped nearby.');
+    }
+
+    function clamp(val, min, max) {
+      return Math.min(Math.max(val, min), max);
+    }
+
+    function addFeed(text) {
+      const entry = `${(state.time).toFixed(1)}s — ${text}`;
+      state.feed.unshift(entry);
+      state.feed = state.feed.slice(0, 6);
+      hud.feed.innerHTML = state.feed.map(line => `<div>${line}</div>`).join('');
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Storm circle
+      ctx.save();
+      ctx.strokeStyle = 'rgba(124, 245, 255, 0.3)';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(canvas.width / 2, canvas.height / 2, state.stormRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Player
+      ctx.save();
+      ctx.translate(player.pos.x, player.pos.y);
+      const angle = Math.atan2(state.mouse.y - player.pos.y, state.mouse.x - player.pos.x);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#7cf5ff';
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(-10, -12);
+      ctx.lineTo(-10, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(124, 245, 255, 0.3)';
+      ctx.fillRect(-6, -5, 14, 10);
+      ctx.restore();
+
+      // Bullets
+      ctx.fillStyle = '#f9f871';
+      for (const b of state.bullets) {
+        ctx.beginPath();
+        ctx.arc(b.pos.x, b.pos.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Enemies
+      for (const e of state.enemies) {
+        ctx.save();
+        ctx.translate(e.pos.x, e.pos.y);
+        ctx.fillStyle = 'rgba(255, 107, 107, 0.15)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ff6b6b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Damage overlay
+      if (player.health < 50) {
+        const alpha = clamp((50 - player.health) / 50, 0, 0.35);
+        ctx.fillStyle = `rgba(255, 107, 107, ${alpha})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+
+    function update(dt) {
+      player.update(dt);
+
+      for (const e of state.enemies) e.update(dt);
+      for (const b of state.bullets) b.update(dt);
+
+      // Bullet collisions
+      for (const bullet of state.bullets) {
+        for (const enemy of state.enemies) {
+          if (enemy.health <= 0) continue;
+          const dist = Math.hypot(bullet.pos.x - enemy.pos.x, bullet.pos.y - enemy.pos.y);
+          if (dist < 16) {
+            bullet.life = 0;
+            enemy.health -= 30;
+            if (enemy.health <= 0) {
+              state.kills += 1;
+              addFeed('Eliminated a bot.');
+            }
+          }
+        }
+      }
+
+      // Remove dead
+      state.enemies = state.enemies.filter(e => e.health > 0);
+      state.bullets = state.bullets.filter(b => b.life > 0);
+
+      // Storm shrink
+      state.stormRadius = Math.max(140, state.stormRadius - state.stormShrinkRate * dt * 60);
+      hud.stormFill.style.width = `${(state.stormRadius / 600) * 100}%`;
+
+      const distToCenter = Math.hypot(player.pos.x - canvas.width / 2, player.pos.y - canvas.height / 2);
+      const outside = distToCenter > state.stormRadius;
+      if (outside) {
+        player.damage(state.stormDamage * dt);
+      }
+      hud.storm.textContent = outside ? 'IN STORM' : 'SAFE';
+      hud.storm.style.color = outside ? 'var(--danger)' : 'var(--accent)';
+
+      // Spawn logic
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnEnemy();
+        spawnTimer = Math.max(1.2, 3.5 - state.time * 0.04);
+      }
+
+      state.time += dt;
+      hud.time.textContent = `${state.time.toFixed(1)}s`;
+      hud.kills.textContent = state.kills;
+      hud.alive.textContent = state.enemies.length;
+      hud.health.textContent = Math.round(player.health);
+      hud.healthFill.style.width = `${player.health}%`;
+      hud.healthLabel.textContent = `${Math.round(player.health)}`;
+    }
+
+    let last = 0;
+    let spawnTimer = 1.5;
+
+    function loop(timestamp) {
+      if (!state.running) return;
+      const dt = (timestamp - last) / 1000;
+      last = timestamp;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function startGame() {
+      state.running = true;
+      state.time = 0;
+      state.kills = 0;
+      state.enemies = [];
+      state.bullets = [];
+      state.feed = [];
+      state.stormRadius = 600;
+      spawnTimer = 1.5;
+      player.health = 100;
+      player.pos = { x: canvas.width / 2, y: canvas.height / 2 };
+      addFeed('Bus dropped you in.');
+      last = performance.now();
+      modal.root.classList.remove('active');
+      requestAnimationFrame(loop);
+    }
+
+    function endGame(victory) {
+      state.running = false;
+      modal.root.classList.add('active');
+      modal.title.textContent = victory ? 'Victory Royale!' : 'Eliminated';
+      modal.text.textContent = victory ? 'You cleared the lobby. Play again?' : 'The storm or bots got you. Try again!';
+      modal.button.textContent = 'Play Again';
+    }
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    document.addEventListener('pointermove', (e) => {
+      state.mouse.x = e.clientX;
+      state.mouse.y = e.clientY;
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      state.mouse.down = true;
+    });
+
+    document.addEventListener('pointerup', () => {
+      state.mouse.down = false;
+    });
+
+    document.addEventListener('keydown', (e) => {
+      state.inputs.add(e.code);
+      if (e.code === 'Space' && !state.running) startGame();
+    });
+
+    document.addEventListener('keyup', (e) => {
+      state.inputs.delete(e.code);
+    });
+
+    modal.button.addEventListener('click', startGame);
+    modal.root.classList.add('active');
+
+    // Win condition check
+    setInterval(() => {
+      if (!state.running) return;
+      if (state.enemies.length === 0 && state.time > 4) {
+        // Spawn a few if empty to keep pressure
+        for (let i = 0; i < 3; i++) spawnEnemy();
+      }
+      if (player.health <= 0) return;
+      if (state.time > 30 && state.enemies.length === 0) {
+        endGame(true);
+      }
+    }, 1200);
+  </script>
+</body>
+</html>
